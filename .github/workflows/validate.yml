@@ -10,7 +10,7 @@
 #   * Job `validate` has a read-only token and reads the strangers' files. Job `comment` has the token that may comment,
 #     reads none of those files, and checks the shape of what job 1 hands it before it writes a word.
 #
-# Off: set the repository variable BUZZTAIL_BOT to anything but `on`, or put the label `hold` on one pull request.
+# Off: set the repository variable CRATE_INDEX_BOT to anything but `on`, or put the label `hold` on one pull request.
 name: validate
 
 on:
@@ -30,14 +30,15 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  # The commit of openrattleorg/rattle whose .github/scripts/buzztail_index_bot.py and buzztail_index.py run here: a
-  # commit of its main, first the one that landed the bot (#754). It moves by pull request only.
-  RATTLE_COMMIT: "03bbc545632fa45b0118557ce975730cb2ce5877"
+  # The commit of openrattleorg/rattle whose .github/scripts/crate_index_bot.py and crate_index.py run here: a
+  # commit of its main, first the one that landed the bot (#754), now the first after the rename to Rust's names (#834).
+  # It moves by pull request only.
+  RATTLE_COMMIT: "d685149d225ab64998929a41504a63d31829df9e"
 
 jobs:
   validate:
     name: read the pull requests
-    if: vars.BUZZTAIL_BOT == 'on' && github.ref == 'refs/heads/main'
+    if: vars.CRATE_INDEX_BOT == 'on' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -69,7 +70,7 @@ jobs:
         id: read
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 -B tools/.github/scripts/buzztail_index_bot.py validate --repo "$GITHUB_REPOSITORY" --index index
+        run: python3 -B tools/.github/scripts/crate_index_bot.py validate --repo "$GITHUB_REPOSITORY" --index index
 
   comment:
     name: write the comments
@@ -94,13 +95,13 @@ jobs:
       - name: Post or update one comment on each pull request
         env:
           GH_TOKEN: ${{ github.token }}
-          BUZZTAIL_VERDICTS: ${{ needs.validate.outputs.verdicts }}
+          CARGO_RATTLE_VERDICTS: ${{ needs.validate.outputs.verdicts }}
           DRY_RUN: ${{ inputs.dry_run || 'false' }}
         run: |
           if [ "$DRY_RUN" = true ]; then
-            python3 -B tools/.github/scripts/buzztail_index_bot.py comment --repo "$GITHUB_REPOSITORY" --dry-run
+            python3 -B tools/.github/scripts/crate_index_bot.py comment --repo "$GITHUB_REPOSITORY" --dry-run
           else
-            python3 -B tools/.github/scripts/buzztail_index_bot.py comment --repo "$GITHUB_REPOSITORY"
+            python3 -B tools/.github/scripts/crate_index_bot.py comment --repo "$GITHUB_REPOSITORY"
           fi
       - name: Fail the run if a pull request could not be read
         env:
