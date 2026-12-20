@@ -1,3 +1,3 @@
-# buzztail-index
+# crates-index
 
-The package index for [Buzztail](https://github.com/openrattleorg/rattle/issues/405). `config.json`, `reserved.txt` and the validating workflow arrive as the first pull requests. Served by GitHub Pages. Apache-2.0.
+The package index for [Open Rattle](https://github.com/openrattleorg/rattle), as `rust-lang/crates.io-index` is for Rust: one file of records per package, read by `cargo rattle` and `crates.bzl`, and served at [crates.openrattle.org](https://crates.openrattle.org/). The format and the rules a change must pass are in [`rfcs/0000-package-index.md`](https://github.com/openrattleorg/rattle/blob/main/rfcs/0000-package-index.md). Apache-2.0.
