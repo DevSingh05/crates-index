@@ -1,0 +1,113 @@
+# Checks every open pull request of this index and comments the verdict. It merges nothing: maintainers merge by hand.
+#
+# Why it looks like this (rfcs/0000-package-index.md in openrattleorg/rattle, section 2, "The bot"):
+#   * It has no pull_request or pull_request_target trigger. A scheduled run uses the workflow file of `main`, so no pull
+#     request can change what runs, and it has no secret that a pull request could reach.
+#   * It reads a pull request as git data. It fetches the commit, merges it into main in memory, writes the two trees as
+#     folders, and gives them to the validator. It never checks a pull request out and never runs a file from one.
+#   * The validator and this bot are the scripts of openrattleorg/rattle at the commit named in RATTLE_COMMIT. Moving that
+#     commit is a pull request here, and a maintainer reads it.
+#   * Job `validate` has a read-only token and reads the strangers' files. Job `comment` has the token that may comment,
+#     reads none of those files, and checks the shape of what job 1 hands it before it writes a word.
+#
+# Off: set the repository variable CRATE_INDEX_BOT to anything but `on`, or put the label `hold` on one pull request.
+name: validate
+
+on:
+  schedule:
+    - cron: "4-59/10 * * * *" # every ten minutes, not at the start of the hour, when scheduled runs are most often delayed
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Only print the comments, post none
+        type: boolean
+        default: true
+
+permissions: {}
+
+concurrency:
+  group: validate
+  cancel-in-progress: false
+
+env:
+  # The commit of openrattleorg/rattle whose .github/scripts/crate_index_bot.py and crate_index.py run here: a
+  # commit of its main, first the one that landed the bot (#754), now the first after the rename to Rust's names (#834).
+  # It moves by pull request only.
+  RATTLE_COMMIT: "d685149d225ab64998929a41504a63d31829df9e"
+
+jobs:
+  validate:
+    name: read the pull requests
+    if: vars.CRATE_INDEX_BOT == 'on' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      verdicts: ${{ steps.read.outputs.verdicts }}
+      errors: ${{ steps.read.outputs.errors }}
+    steps:
+      - name: This index, at the commit this run is for
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+          path: index
+      - name: The scripts, at the pinned commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: openrattleorg/rattle
+          ref: ${{ env.RATTLE_COMMIT }}
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+          path: tools
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Check each pull request
+        id: read
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B tools/.github/scripts/crate_index_bot.py validate --repo "$GITHUB_REPOSITORY" --index index
+
+  comment:
+    name: write the comments
+    needs: validate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: The scripts, at the pinned commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: openrattleorg/rattle
+          ref: ${{ env.RATTLE_COMMIT }}
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+          path: tools
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Post or update one comment on each pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CARGO_RATTLE_VERDICTS: ${{ needs.validate.outputs.verdicts }}
+          DRY_RUN: ${{ inputs.dry_run || 'false' }}
+        run: |
+          if [ "$DRY_RUN" = true ]; then
+            python3 -B tools/.github/scripts/crate_index_bot.py comment --repo "$GITHUB_REPOSITORY" --dry-run
+          else
+            python3 -B tools/.github/scripts/crate_index_bot.py comment --repo "$GITHUB_REPOSITORY"
+          fi
+      - name: Fail the run if a pull request could not be read
+        env:
+          ERRORS: ${{ needs.validate.outputs.errors }}
+        run: |
+          if [ "$ERRORS" != 0 ]; then
+            echo "::error::$ERRORS pull request(s) or the index at main could not be checked; see the log of the first job"
+            exit 1
+          fi
